@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/database/db_helper.dart';
 import '../services/chat_service.dart';
+import '../services/device_service.dart';
 import 'chat_room_screen.dart';
 import 'profile_screen.dart';
 import 'statuses_screen.dart'; // شاشة الحالات الموجودة لديك
@@ -40,6 +41,7 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
 
     // one connection for the whole app, started as soon as the user is logged in
     ChatService.instance.start();
+    DeviceService.registerIfNeeded(); // saves this phone's key for the account (no waiting)
     _incomingSub = ChatService.instance.incomingMessages.listen(_onIncomingMessage);
 
     _loadConversations();
@@ -211,6 +213,7 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
     _searchController.dispose();
     // this screen only exists while logged in, so closing it means logging out
     ChatService.instance.stop();
+    DeviceService.reset();
     super.dispose();
   }
 
