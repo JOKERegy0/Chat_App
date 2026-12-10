@@ -1,16 +1,47 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
+  static String? _openedFor;
+  static Future<Database>? _opening;
 
   DatabaseHelper._init();
 
+  /// Every account has its OWN database file (kiura_<account id>.db), so two accounts
+  /// that use the same phone never see each other's messages.
+  /// The old shared file (kiura_local.db) is no longer read; it stays on the phone untouched.
+  String get _ownerKey => Supabase.instance.client.auth.currentUser?.id ?? 'guest';
+
   Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB('kiura_local.db');
-    return _database!;
+    final key = _ownerKey;
+    if (_database != null && _openedFor == key) return _database!;
+
+    final inProgress = _opening;
+    if (inProgress != null) {
+      await inProgress;
+      return database; // check again: the account may have changed while we waited
+    }
+
+    final opening = _openFor(key);
+    _opening = opening;
+    try {
+      return await opening;
+    } finally {
+      _opening = null;
+    }
+  }
+
+  Future<Database> _openFor(String key) async {
+    await _database?.close();
+    _database = null;
+    _openedFor = null;
+    final db = await _initDB('kiura_$key.db');
+    _database = db;
+    _openedFor = key;
+    return db;
   }
 
   Future<Database> _initDB(String filePath) async {
