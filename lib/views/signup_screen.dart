@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import 'login_approval_waiting_screen.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -39,7 +40,17 @@ class _SignupScreenState extends State<SignupScreen> {
         if (identifier.isEmpty || password.isEmpty) {
           throw 'أدخل اسم المستخدم أو البريد وكلمة المرور.';
         }
-        await _authService.signIn(identifier: identifier, password: password);
+        final result = await _authService.signIn(identifier: identifier, password: password);
+        final waiting = result.pending;
+        if (waiting != null && mounted) {
+          // a phone the account does not know yet: wait for a trusted phone to approve
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => LoginApprovalWaitingScreen(pending: waiting, authService: _authService),
+            ),
+          );
+        }
       } else if (_selectedMethod == 'email') {
         // --- إنشاء حساب ببريد حقيقي (يحتاج تأكيد البريد) ---
         if (!identifier.contains('@')) {
