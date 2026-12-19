@@ -5,6 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/database/db_helper.dart';
 import '../services/chat_service.dart';
 import '../services/device_service.dart';
+import '../services/login_approval_watcher.dart';
+import 'login_approval_screen.dart';
 import 'chat_room_screen.dart';
 import 'profile_screen.dart';
 import 'statuses_screen.dart'; // شاشة الحالات الموجودة لديك
@@ -25,6 +27,8 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
   int _searchSeq = 0;
   StreamSubscription<Map<String, dynamic>>? _incomingSub;
   StreamSubscription<String>? _changesSub;
+  StreamSubscription<PendingLogin>? _loginRequestsSub;
+  bool _approvalOpen = false;
   Timer? _refreshTimer;
 
   // the conversations saved on this phone (shown when the search box is empty)
@@ -42,10 +46,26 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
     // one connection for the whole app, started as soon as the user is logged in
     ChatService.instance.start();
     DeviceService.registerIfNeeded(); // saves this phone's key for the account (no waiting)
+    LoginApprovalWatcher.instance.start(); // a new phone asks to enter this account?
+    _loginRequestsSub = LoginApprovalWatcher.instance.requests.listen(_onLoginRequest);
     _incomingSub = ChatService.instance.incomingMessages.listen(_onIncomingMessage);
 
     _loadConversations();
     _changesSub = ChatService.instance.changes.listen((_) => _scheduleRefresh());
+  }
+
+  // a login of a new phone waits for approval: show the question on top of whatever is open
+  Future<void> _onLoginRequest(PendingLogin request) async {
+    if (!mounted || _approvalOpen) return;
+    _approvalOpen = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => LoginApprovalScreen(request: request)),
+      );
+    } finally {
+      _approvalOpen = false;
+    }
   }
 
   String _peerIdOf(String chatId) => chatId.startsWith('chat_') ? chatId.substring(5) : '';
@@ -213,6 +233,8 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
     _searchController.dispose();
     // this screen only exists while logged in, so closing it means logging out
     ChatService.instance.stop();
+    _loginRequestsSub?.cancel();
+    LoginApprovalWatcher.instance.stop();
     DeviceService.reset();
     super.dispose();
   }
