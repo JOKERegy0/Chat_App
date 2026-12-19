@@ -1,12 +1,37 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'device_service.dart';
+
 /// An error whose text can be shown to the user as is.
 class KiuraAuthError implements Exception {
   final String message;
-  KiuraAuthError(this.message);
+  final String? code; // the server's error code, when there is one
+  KiuraAuthError(this.message, {this.code});
 
   @override
   String toString() => message;
+}
+
+/// A login that must be approved by a trusted phone of the account.
+class PendingApproval {
+  final String requestId;
+  final String secret; // only this phone knows it
+  final String code; // the number to show on this (new) phone
+  final DateTime expiresAt;
+
+  PendingApproval({
+    required this.requestId,
+    required this.secret,
+    required this.code,
+    required this.expiresAt,
+  });
+}
+
+/// What happened after the password was accepted: signed in, or waiting for approval.
+class LoginResult {
+  final PendingApproval? pending;
+  const LoginResult.signedIn() : pending = null;
+  const LoginResult.pending(PendingApproval request) : pending = request;
 }
 
 class AuthService {
@@ -56,6 +81,12 @@ class AuthService {
         return 'يرجى تأكيد بريدك الإلكتروني أولاً من الرسالة التي وصلتك.';
       case 'rate_limited':
         return 'محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.';
+      case 'device_required':
+        return 'تعذّر قراءة مفتاح هذا الجهاز. حدّث التطبيق أو جرّب جهازًا آخر.';
+      case 'device_proof_failed':
+        return 'تعذّر إثبات هذا الجهاز. تأكد من ضبط الوقت والتاريخ على الموبايل.';
+      case 'not_found':
+        return 'انتهى هذا الطلب. حاول تسجيل الدخول من جديد.';
       default:
         return 'حدث خطأ غير متوقع، حاول مرة أخرى.';
     }
@@ -72,7 +103,7 @@ class AuthService {
       final code = (details is Map && details['error'] is String)
           ? details['error'] as String
           : 'unknown';
-      throw KiuraAuthError(_messageFor(code));
+      throw KiuraAuthError(_messageFor(code), code: code);
     } on KiuraAuthError {
       rethrow;
     } catch (_) {
@@ -144,19 +175,53 @@ class AuthService {
   }
 
   /// Login with a username or a real email. The server finds the right account.
-  Future<void> signIn({
+  /// A phone the account does not know yet gets "pending": a trusted phone must approve it.
+  Future<LoginResult> signIn({
     required String identifier,
     required String password,
   }) async {
+    final clean = _clean(identifier);
+    final proof = await DeviceService.loginProof(clean);
+
     final data = await _callAuthFunction({
       'action': 'login',
-      'identifier': _clean(identifier),
+      'identifier': clean,
       'password': password,
+      ...proof,
     });
+
+    if (data['status'] == 'approval_required') {
+      return LoginResult.pending(PendingApproval(
+        requestId: '${data['request_id']}',
+        secret: '${data['request_secret']}',
+        code: '${data['code']}',
+        expiresAt: DateTime.tryParse('${data['expires_at']}')?.toLocal() ??
+            DateTime.now().add(const Duration(minutes: 5)),
+      ));
+    }
 
     if (!await _applySession(data)) {
       throw KiuraAuthError(_messageFor('unknown'));
     }
+    return const LoginResult.signedIn();
+  }
+
+  /// Asks the server about a waiting login: "pending", "approved" (the session is opened here),
+  /// "rejected", "expired", "cancelled", "used" or "too_many_devices".
+  Future<String> checkApproval(PendingApproval pending) async {
+    final data = await _callAuthFunction({
+      'action': 'login_status',
+      'request_id': pending.requestId,
+      'request_secret': pending.secret,
+    });
+
+    if (data['error'] == 'too_many_devices') return 'too_many_devices';
+
+    final status = '${data['status']}';
+    if (status == 'approved' && !await _applySession(data)) {
+      throw KiuraAuthError(_messageFor('unknown'));
+    }
+    return status;
   }
 
   String _mapAuthMessage(AuthException e) {
