@@ -7,6 +7,7 @@ import '../services/chat_service.dart';
 import '../services/device_service.dart';
 import '../services/login_approval_watcher.dart';
 import 'login_approval_screen.dart';
+import 'security_screen.dart';
 import 'chat_room_screen.dart';
 import 'profile_screen.dart';
 import 'statuses_screen.dart'; // شاشة الحالات الموجودة لديك
@@ -29,6 +30,8 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
   StreamSubscription<String>? _changesSub;
   StreamSubscription<PendingLogin>? _loginRequestsSub;
   bool _approvalOpen = false;
+  bool _noCodesBanner = false;
+  bool _bannerDismissed = false;
   Timer? _refreshTimer;
 
   // the conversations saved on this phone (shown when the search box is empty)
@@ -48,10 +51,60 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
     DeviceService.registerIfNeeded(); // saves this phone's key for the account (no waiting)
     LoginApprovalWatcher.instance.start(); // a new phone asks to enter this account?
     _loginRequestsSub = LoginApprovalWatcher.instance.requests.listen(_onLoginRequest);
+    _checkRecoveryCodes();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showRecoveryNotice());
     _incomingSub = ChatService.instance.incomingMessages.listen(_onIncomingMessage);
 
     _loadConversations();
     _changesSub = ChatService.instance.changes.listen((_) => _scheduleRefresh());
+  }
+
+  void _openSecurity() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const SecurityScreen()),
+    ).then((_) => _checkRecoveryCodes());
+  }
+
+  // no recovery codes yet: remind the user (he may dismiss it, at his own responsibility)
+  Future<void> _checkRecoveryCodes() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('recovery_codes')
+          .select('id')
+          .filter('used_at', 'is', 'null');
+      if (mounted) setState(() => _noCodesBanner = rows.isEmpty);
+    } catch (_) {
+      // not important enough to bother the user
+    }
+  }
+
+  // the user just entered with a recovery code: that code is spent
+  void _showRecoveryNotice() {
+    final left = DeviceService.recoveryNoticeCodesLeft;
+    if (left == null || !mounted) return;
+    DeviceService.recoveryNoticeCodesLeft = null;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        title: const Text('دخلت بكود استرداد', style: TextStyle(color: Colors.white)),
+        content: Text(
+          'الكود اتحرق ومش هيشتغل تاني. تبقّى عندك $left أكواد. الأفضل تنشئ مجموعة جديدة من "الأمان وأجهزتي".',
+          style: const TextStyle(color: Colors.white70, height: 1.5),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لاحقًا')),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openSecurity();
+            },
+            child: const Text('افتح الأمان'),
+          ),
+        ],
+      ),
+    );
   }
 
   // a login of a new phone waits for approval: show the question on top of whatever is open
@@ -366,6 +419,11 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
               );
             },
           ),
+          IconButton(
+            icon: const Icon(Icons.shield_outlined, color: Colors.greenAccent),
+            tooltip: 'الأمان وأجهزتي',
+            onPressed: _openSecurity,
+          ),
           // 3. زر الإعدادات (Settings)
           IconButton(
             icon: const Icon(Icons.settings, color: Colors.white70),
@@ -389,6 +447,33 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
       ),
       body: Column(
         children: [
+          if (_noCodesBanner && !_bannerDismissed)
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF3B2F13),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.orangeAccent),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'لم تنشئ أكواد استرداد. لو ضاع جهازك الوحيد قد يضيع حسابك.',
+                      style: TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  ),
+                  TextButton(onPressed: _openSecurity, child: const Text('أنشئها')),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18, color: Colors.white54),
+                    onPressed: () => setState(() => _bannerDismissed = true),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(12.0),
             child: TextField(
