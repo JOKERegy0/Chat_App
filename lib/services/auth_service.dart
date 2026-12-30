@@ -81,6 +81,8 @@ class AuthService {
         return 'يرجى تأكيد بريدك الإلكتروني أولاً من الرسالة التي وصلتك.';
       case 'rate_limited':
         return 'محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.';
+      case 'invalid_recovery_code':
+        return 'كود الاسترداد غير صحيح أو مستخدم من قبل.';
       case 'device_required':
         return 'تعذّر قراءة مفتاح هذا الجهاز. حدّث التطبيق أو جرّب جهازًا آخر.';
       case 'device_proof_failed':
@@ -179,6 +181,7 @@ class AuthService {
   Future<LoginResult> signIn({
     required String identifier,
     required String password,
+    String? recoveryCode,
   }) async {
     final clean = _clean(identifier);
     final proof = await DeviceService.loginProof(clean);
@@ -187,6 +190,7 @@ class AuthService {
       'action': 'login',
       'identifier': clean,
       'password': password,
+      if (recoveryCode != null && recoveryCode.trim().isNotEmpty) 'recovery_code': recoveryCode.trim(),
       ...proof,
     });
 
@@ -202,6 +206,10 @@ class AuthService {
 
     if (!await _applySession(data)) {
       throw KiuraAuthError(_messageFor('unknown'));
+    }
+    if (data['recovery_used'] == true) {
+      // the main screen tells the user that a code was used
+      DeviceService.recoveryNoticeCodesLeft = (data['codes_left'] as num?)?.toInt() ?? 0;
     }
     return const LoginResult.signedIn();
   }
