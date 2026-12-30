@@ -17,6 +17,8 @@ class _SignupScreenState extends State<SignupScreen> {
   final _usernameController = TextEditingController();
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _recoveryController = TextEditingController();
+  bool _showRecovery = false;
 
   bool _isLoading = false;
 
@@ -40,7 +42,11 @@ class _SignupScreenState extends State<SignupScreen> {
         if (identifier.isEmpty || password.isEmpty) {
           throw 'أدخل اسم المستخدم أو البريد وكلمة المرور.';
         }
-        final result = await _authService.signIn(identifier: identifier, password: password);
+        final result = await _authService.signIn(
+          identifier: identifier,
+          password: password,
+          recoveryCode: _showRecovery ? _recoveryController.text : null,
+        );
         final waiting = result.pending;
         if (waiting != null && mounted) {
           // a phone the account does not know yet: wait for a trusted phone to approve
@@ -103,6 +109,7 @@ class _SignupScreenState extends State<SignupScreen> {
     _usernameController.dispose();
     _identifierController.dispose();
     _passwordController.dispose();
+    _recoveryController.dispose();
     super.dispose();
   }
 
@@ -225,6 +232,27 @@ class _SignupScreenState extends State<SignupScreen> {
                               icon: Icons.lock_outline_rounded,
                               isPassword: true,
                             ),
+                            if (_isLoginMode) ...[
+                              const SizedBox(height: 4),
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton(
+                                  onPressed: () => setState(() => _showRecovery = !_showRecovery),
+                                  child: Text(
+                                    _showRecovery ? 'إخفاء كود الاسترداد' : 'جهازي الموثوق مش معايا: عندي كود استرداد',
+                                    style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                              if (_showRecovery) ...[
+                                _buildLiquidTextField(
+                                  controller: _recoveryController,
+                                  label: 'كود الاسترداد (XXXX-XXXX-XXXX)',
+                                  icon: Icons.vpn_key_outlined,
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                            ],
                             const SizedBox(height: 28),
 
                             // زر التنفيذ السائل المتدرج
